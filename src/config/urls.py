@@ -6,6 +6,8 @@ from django.urls import URLPattern, URLResolver, include, path, re_path
 from drf_yasg.views import get_schema_view
 from rest_framework import permissions
 
+from chains import urls as chains_urls
+from chains import urls_v2 as chains_urls_v2
 from config import settings
 
 
@@ -32,24 +34,40 @@ def _schema_urlpatterns(
     ]
 
 
-urlpatterns_v1 = [
-    path("about/", include("about.urls", namespace="about")),
-    path("safe-apps/", include("safe_apps.urls", namespace="safe-apps")),
-    path("chains/", include("chains.urls", namespace="chains")),
-]
+def _api_urlpatterns(
+    chains_v1: list[URLPattern], chains_v2: list[URLPattern]
+) -> list[URLPattern | URLResolver]:
+    urlpatterns_v1 = [
+        path("about/", include("about.urls", namespace="about")),
+        path("safe-apps/", include("safe_apps.urls", namespace="safe-apps")),
+        path("chains/", include((chains_v1, "chains"), namespace="chains")),
+    ]
+    urlpatterns_v2 = [
+        path("chains/", include((chains_v2, "chains"), namespace="chains")),
+    ]
+    return [
+        path("api/v1/", include((urlpatterns_v1, "v1"), namespace="v1")),
+        path("api/v2/", include((urlpatterns_v2, "v2"), namespace="v2")),
+    ]
 
-urlpatterns_v2 = [
-    path("chains/", include("chains.urls_v2", namespace="chains")),
-]
 
-api_urlpatterns: list[URLPattern | URLResolver] = [
-    path("api/v1/", include((urlpatterns_v1, "v1"), namespace="v1")),
-    path("api/v2/", include((urlpatterns_v2, "v2"), namespace="v2")),
-]
+api_urlpatterns = _api_urlpatterns(chains_urls.urlpatterns, chains_urls_v2.urlpatterns)
 
 # For in-cluster consumers only: the public ingress does not route /internal.
 internal_api_urlpatterns: list[URLPattern | URLResolver] = [
-    path("internal/", include((api_urlpatterns, "internal"), namespace="internal")),
+    path(
+        "internal/",
+        include(
+            (
+                _api_urlpatterns(
+                    chains_urls.internal_urlpatterns,
+                    chains_urls_v2.internal_urlpatterns,
+                ),
+                "internal",
+            ),
+            namespace="internal",
+        ),
+    ),
 ]
 
 urlpatterns = (
