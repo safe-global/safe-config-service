@@ -88,8 +88,6 @@ class ChainJsonPayloadFormatViewTests(APITestCase):
                         "enabled": chain.balances_provider_enabled,
                     },
                     "transactionService": chain.transaction_service_uri,
-                    "vpcTransactionService": chain.vpc_transaction_service_uri,
-                    "vpcRpcUri": chain.vpc_rpc_uri,
                     "theme": {
                         "textColor": chain.theme_text_color,
                         "backgroundColor": chain.theme_background_color,
@@ -227,8 +225,6 @@ class ChainDetailViewTests(APITestCase):
                 "enabled": chain.balances_provider_enabled,
             },
             "transactionService": chain.transaction_service_uri,
-            "vpcTransactionService": chain.vpc_transaction_service_uri,
-            "vpcRpcUri": chain.vpc_rpc_uri,
             "theme": {
                 "textColor": chain.theme_text_color,
                 "backgroundColor": chain.theme_background_color,

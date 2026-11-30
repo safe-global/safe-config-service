@@ -220,8 +220,6 @@ class ChainSerializer(serializers.ModelSerializer[Chain]):
     transaction_service = serializers.URLField(
         source="transaction_service_uri", default=None
     )
-    vpc_transaction_service = serializers.URLField(source="vpc_transaction_service_uri")
-    vpc_rpc_uri = serializers.URLField()
     theme = serializers.SerializerMethodField()
     gas_price = serializers.SerializerMethodField()
     ens_registry_address = EthereumAddressField()
@@ -249,8 +247,6 @@ class ChainSerializer(serializers.ModelSerializer[Chain]):
             "prices_provider",
             "balances_provider",
             "transaction_service",
-            "vpc_transaction_service",
-            "vpc_rpc_uri",
             "theme",
             "gas_price",
             "ens_registry_address",
@@ -333,3 +329,14 @@ class ChainSerializer(serializers.ModelSerializer[Chain]):
     @swagger_serializer_method(serializer_or_field=RelayerSerializer)  # type: ignore[untyped-decorator]
     def get_relayer(self, instance: Chain) -> ReturnDict[Any, Any]:
         return RelayerSerializer(instance).data
+
+
+class InternalChainSerializer(ChainSerializer):
+    vpc_transaction_service = serializers.URLField(source="vpc_transaction_service_uri")
+    vpc_rpc_uri = serializers.URLField()
+
+    class Meta(ChainSerializer.Meta):
+        fields = ChainSerializer.Meta.fields + [
+            "vpc_transaction_service",
+            "vpc_rpc_uri",
+        ]
