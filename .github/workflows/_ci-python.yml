@@ -12,9 +12,9 @@ on:
   workflow_call:
     inputs:
       python_version:
-        description: Python version to lint/type-check/test against.
+        description: Python version to lint/type-check/test against. Empty = the one in the Dockerfile.
         type: string
-        default: "3.14.3"
+        default: ""
       mypy_paths:
         description: >-
           Space-separated list of source paths passed to mypy --strict.
@@ -36,9 +36,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
+      - id: py
+        run: echo "version=$(sed -nE 's/^FROM python:([0-9.]+).*/\1/p' Dockerfile)" >> "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          python-version: ${{ inputs.python_version }}
+          python-version: ${{ inputs.python_version || steps.py.outputs.version }}
           enable-cache: true
       - run: uv sync --frozen
       - name: pre-commit (all files, skip license-headers)
@@ -53,9 +55,11 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ inputs.ref }}
+      - id: py
+        run: echo "version=$(sed -nE 's/^FROM python:([0-9.]+).*/\1/p' Dockerfile)" >> "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          python-version: ${{ inputs.python_version }}
+          python-version: ${{ inputs.python_version || steps.py.outputs.version }}
           enable-cache: true
       - run: uv sync --frozen
       - name: Run license-headers on added/modified files
@@ -114,9 +118,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
+      - id: py
+        run: echo "version=$(sed -nE 's/^FROM python:([0-9.]+).*/\1/p' Dockerfile)" >> "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          python-version: ${{ inputs.python_version }}
+          python-version: ${{ inputs.python_version || steps.py.outputs.version }}
           enable-cache: true
       - run: uv sync --frozen
       - name: mypy (strict)
