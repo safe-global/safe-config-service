@@ -12,10 +12,7 @@ on:
   workflow_call:
     inputs:
       python_version:
-        description: >-
-          Python version to lint/type-check/test against. Empty = the version
-          pinned in the Dockerfile's FROM line, so CI tests the exact runtime
-          we ship and Dependabot bumps of the base image move CI with them.
+        description: Python version to lint/type-check/test against. Empty = the one in the Dockerfile.
         type: string
         default: ""
       mypy_paths:
@@ -33,49 +30,23 @@ permissions:
   contents: read
 
 jobs:
-  python-version:
-    runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.resolve.outputs.version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.ref }}
-          sparse-checkout: Dockerfile
-          sparse-checkout-cone-mode: false
-      - name: Resolve Python version
-        id: resolve
-        env:
-          INPUT_VERSION: ${{ inputs.python_version }}
-        run: |
-          VERSION="$INPUT_VERSION"
-          if [ -z "$VERSION" ]; then
-            VERSION=$(sed -nE 's/^FROM[[:space:]]+python:([0-9]+\.[0-9]+(\.[0-9]+)?).*/\1/p' Dockerfile | head -n1)
-          fi
-          if [ -z "$VERSION" ]; then
-            echo "::error file=Dockerfile::Could not read the Python version from the Dockerfile FROM line."
-            exit 1
-          fi
-          echo "Using Python $VERSION"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-
   linting:
-    needs: python-version
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
+      - id: py
+        run: echo "version=$(sed -nE 's/^FROM python:([0-9.]+).*/\1/p' Dockerfile)" >> "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          python-version: ${{ needs.python-version.outputs.version }}
+          python-version: ${{ inputs.python_version || steps.py.outputs.version }}
           enable-cache: true
       - run: uv sync --frozen
       - name: pre-commit (all files, skip license-headers)
         run: SKIP=license-headers uv run pre-commit run --all-files
 
   license-headers:
-    needs: python-version
     # Diff-based hook: only meaningful when we have a base to diff against.
     if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -84,9 +55,11 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ inputs.ref }}
+      - id: py
+        run: echo "version=$(sed -nE 's/^FROM python:([0-9.]+).*/\1/p' Dockerfile)" >> "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          python-version: ${{ needs.python-version.outputs.version }}
+          python-version: ${{ inputs.python_version || steps.py.outputs.version }}
           enable-cache: true
       - run: uv sync --frozen
       - name: Run license-headers on added/modified files
@@ -119,7 +92,6 @@ jobs:
           uv run pre-commit run license-headers --files $CHANGED_FILES
 
   django-check:
-    needs: python-version
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -146,9 +118,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
+      - id: py
+        run: echo "version=$(sed -nE 's/^FROM python:([0-9.]+).*/\1/p' Dockerfile)" >> "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          python-version: ${{ needs.python-version.outputs.version }}
+          python-version: ${{ inputs.python_version || steps.py.outputs.version }}
           enable-cache: true
       - run: uv sync --frozen
       - name: mypy (strict)
