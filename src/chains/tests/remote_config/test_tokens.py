@@ -113,3 +113,17 @@ def test_token_with_a_wrong_field_type_raises_value_error(
 ) -> None:
     with pytest.raises(ValueError, match=message):
         change_from_token(_token_with(**fields))
+
+
+def test_round_trips_exclude_chains_scope() -> None:
+    change = Change(
+        type=ChangeType.UPDATE,
+        service_key="WALLET_WEB",
+        key="X",
+        feature_id=7,
+        deltas=(
+            FieldDelta(FieldName.SCOPE, "PER_CHAIN", "EXCLUDE_CHAINS", True),
+            FieldDelta(FieldName.CHAINS, ("1",), ("4217",), False),
+        ),
+    )
+    assert change_from_token(change_to_token(change)) == change

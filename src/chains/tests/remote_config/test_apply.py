@@ -210,6 +210,47 @@ class ApplyChangesTestCase(TestCase):
         feature.refresh_from_db()
         assert set(feature.chains.values_list("id", flat=True)) == {keep.id, add.id}
 
+    def test_add_exclude_chains_seeds_the_excluded_chains(self) -> None:
+        excluded = ChainFactory()
+        change = Change(
+            type=ChangeType.ADD,
+            service_key="WALLET_WEB",
+            key="NEWFLAG",
+            declared_description="A new flag.",
+            declared_scope="EXCLUDE_CHAINS",
+            declared_chains=(str(excluded.id),),
+        )
+
+        apply_changes([change], actor=_actor())
+
+        feature = Feature.objects.get(key="NEWFLAG")
+        assert feature.scope == Feature.Scope.EXCLUDE_CHAINS
+        assert set(feature.chains.values_list("id", flat=True)) == {excluded.id}
+
+    def test_update_switches_per_chain_to_exclude_chains_with_its_chain_list(self) -> None:
+        web = ServiceFactory(key="WALLET_WEB")
+        enabled, excluded = ChainFactory(), ChainFactory()
+        feature = FeatureFactory(
+            key="X", scope=Feature.Scope.PER_CHAIN, chains=[enabled], services=[web]
+        )
+        change = Change(
+            type=ChangeType.UPDATE,
+            service_key="WALLET_WEB",
+            key="X",
+            feature_id=feature.pk,
+            deltas=(
+                FieldDelta(FieldName.SCOPE, "PER_CHAIN", "EXCLUDE_CHAINS", True),
+                FieldDelta(FieldName.CHAINS, (str(enabled.id),), (str(excluded.id),), False),
+            ),
+        )
+
+        result = apply_changes([change], actor=_actor())
+
+        feature.refresh_from_db()
+        assert feature.scope == Feature.Scope.EXCLUDE_CHAINS
+        assert set(feature.chains.values_list("id", flat=True)) == {excluded.id}
+        assert result.updated == 1
+
     def test_detach_removes_service_keeps_feature(self) -> None:
         cgw = ServiceFactory(key="CGW")
         web = ServiceFactory(key="WALLET_WEB")

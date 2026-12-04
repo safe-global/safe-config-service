@@ -27,7 +27,15 @@ from .remote_config.declaration import (
     DeclarationError,
     parse_declaration_text,
 )
-from .remote_config.diff import Change, ChangeType, FieldDelta, FieldName, diff_service
+from .remote_config.diff import (
+    CHAIN_LIST_SCOPES,
+    Change,
+    ChangeType,
+    FieldDelta,
+    FieldName,
+    diff_service,
+    unknown_chains,
+)
 from .remote_config.export import (
     ServiceNotFound,
     blank_description_keys,
@@ -92,7 +100,12 @@ def _scope_warning(delta: FieldDelta) -> tuple[str, ...]:
     if delta.declared == Feature.Scope.PER_CHAIN:
         return (
             "PER_CHAIN turns the flag off on every chain that is not in its chain list. "
-            "Select the chains in the Feature admin before applying.",
+            "This change also applies the declared chain list.",
+        )
+    if delta.declared == Feature.Scope.EXCLUDE_CHAINS:
+        return (
+            "EXCLUDE_CHAINS turns the flag on for every chain that is not in its chain list, "
+            "also for chains added later. This change also applies the declared chain list.",
         )
     return ("GLOBAL turns the flag on for every chain.",)
 
@@ -105,7 +118,8 @@ def _delta_units(change: Change, conflicted_fields: frozenset[str]) -> list[Appl
     conflicting field is a code bug, not a DB drift, so it is a separate
     un-checked unit with a warning to avoid a flip-flop. A scope delta switches
     the flag on or off on chains, so it is never pre-checked. Informational
-    (chains) deltas are a separate, un-checked unit.
+    (chains) deltas are a separate, un-checked unit, except when the new scope
+    reads the chain list: then they go with the scope delta.
     """
     units: list[ApplyUnit] = []
     conflicting = tuple(
@@ -122,8 +136,13 @@ def _delta_units(change: Change, conflicted_fields: frozenset[str]) -> list[Appl
         units.append(_update_unit(change, description, f"UPDATE {change.key}", True))
 
     for delta in scope:
+        unit_deltas: tuple[FieldDelta, ...] = (delta,)
+        if delta.declared in CHAIN_LIST_SCOPES:
+            # The chain list changes meaning with the scope, so never apply one without the other.
+            unit_deltas += informational
+            informational = ()
         label = f"UPDATE {change.key} (scope)"
-        units.append(_update_unit(change, (delta,), label, False, _scope_warning(delta)))
+        units.append(_update_unit(change, unit_deltas, label, False, _scope_warning(delta)))
 
     for delta in conflicting:
         name = delta.name.value
@@ -322,9 +341,16 @@ def build_source_results(refs: dict[str, str]) -> list[SourceResult]:
                 f"a shared feature has a single {fields}. Align the declarations in code."
             )
 
-        changes = diff_service(
-            source.service_key, declaration.features, states, chain_ids
-        )
+        unknown = unknown_chains(declaration.features, chain_ids)
+        if unknown:
+            results.append(
+                SourceResult(
+                    source, ref, [], _unknown_chains_error(unknown), service_exists, warnings
+                )
+            )
+            continue
+
+        changes = diff_service(source.service_key, declaration.features, states)
         units = [
             unit
             for change in changes
@@ -334,6 +360,14 @@ def build_source_results(refs: dict[str, str]) -> list[SourceResult]:
             SourceResult(source, ref, units, None, service_exists, warnings)
         )
     return results
+
+
+def _unknown_chains_error(unknown: dict[str, tuple[str, ...]]) -> str:
+    listed = "; ".join(f"{key}: {', '.join(chains)}" for key, chains in sorted(unknown.items()))
+    return (
+        f"The declaration names chains that the Config Service does not have ({listed}). "
+        "Add the chains to the Config Service, or fix the declaration, then reconcile again."
+    )
 
 
 def _last_refs() -> dict[str, str]:

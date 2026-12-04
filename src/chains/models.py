@@ -355,11 +355,16 @@ class Feature(models.Model):
     class Scope(models.TextChoices):
         GLOBAL = "GLOBAL", "Global"
         PER_CHAIN = "PER_CHAIN", "Per-chain"
+        EXCLUDE_CHAINS = "EXCLUDE_CHAINS", "All chains except"
 
     chains = models.ManyToManyField(
         Chain,
         blank=True,
-        help_text="Chains where this feature is enabled. Used only when scope is per-chain.",
+        help_text=(
+            "Per-chain: the chains where this feature is enabled. "
+            "All chains except: the chains where this feature is disabled. "
+            "Not used when scope is global."
+        ),
     )
     key = models.CharField(
         unique=True,
@@ -368,12 +373,28 @@ class Feature(models.Model):
     )
     description = models.CharField(max_length=255, default="")
     scope = models.CharField(
-        max_length=10,
+        max_length=20,
         choices=Scope.choices,
         default=Scope.PER_CHAIN,
         db_index=True,
-        help_text="Global applies to all chains. Per-chain limits the feature to selected chains.",
+        help_text=(
+            "Global applies to all chains. Per-chain limits the feature to the selected chains. "
+            "All chains except applies to every chain, also chains added later, "
+            "except the selected chains."
+        ),
     )
+
+    def is_enabled_on(self, chain_id: int) -> bool:
+        """Whether this feature is on for ``chain_id``, ignoring services.
+
+        Reads ``chains.all()``, so prefetch ``chains`` when calling it in a loop.
+        """
+        if self.scope == Feature.Scope.GLOBAL:
+            return True
+        listed = any(chain.pk == chain_id for chain in self.chains.all())
+        if self.scope == Feature.Scope.EXCLUDE_CHAINS:
+            return not listed
+        return listed
     services = models.ManyToManyField(
         Service,
         blank=True,

@@ -191,3 +191,23 @@ def test_parses_disabled_feature() -> None:
 
     assert declaration.features[0].enabled is False
     assert declaration.enabled_features() == ()
+
+
+def test_parses_exclude_chains_with_excluded_chain_ids() -> None:
+    declaration = parse_declaration(
+        _doc(
+            [
+                {
+                    "key": "POSITIONS",
+                    "description": "Positions.",
+                    "scope": "EXCLUDE_CHAINS",
+                    "enabled": True,
+                    "defaultChains": ["4217", "42431"],
+                }
+            ]
+        )
+    )
+
+    assert declaration.features == (
+        FeatureDecl("POSITIONS", "Positions.", "EXCLUDE_CHAINS", ("4217", "42431")),
+    )

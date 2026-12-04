@@ -15,7 +15,7 @@ from django.db.models import Model
 
 from ..models import Chain, Feature, Service
 from ..services import batched_chain_updates
-from .diff import SCOPE_PER_CHAIN, Change, ChangeType, FieldDelta, FieldName
+from .diff import CHAIN_LIST_SCOPES, Change, ChangeType, FieldDelta, FieldName
 
 
 @dataclass
@@ -108,7 +108,7 @@ def _apply_add(change: Change, actor: AbstractBaseUser, result: ApplyResult) -> 
         _log(actor, feature, CHANGE, f"Attached service {change.service_key}")
         result.attached += 1
         return
-    if feature.scope == SCOPE_PER_CHAIN and change.declared_chains:
+    if feature.scope in CHAIN_LIST_SCOPES and change.declared_chains:
         feature.chains.set(_chains(change.declared_chains))
     _log(actor, feature, ADDITION, f"Declared by {change.service_key}")
     result.added += 1

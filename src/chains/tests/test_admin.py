@@ -36,7 +36,7 @@ class ChainAdminGlobalFeaturesContextTests(TestCase):
         url = reverse("admin:chains_chain_change", args=[chain.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"GLOBAL FEATURES ENABLED FOR THIS CHAIN", response.content)
+        self.assertIn(b"FEATURES ENABLED FOR THIS CHAIN BY SCOPE", response.content)
         self.assertIn(global_feature.key.encode(), response.content)
 
     def test_add_view_includes_global_features_in_context(self) -> None:
@@ -45,7 +45,7 @@ class ChainAdminGlobalFeaturesContextTests(TestCase):
         url = reverse("admin:chains_chain_add")
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"GLOBAL FEATURES ENABLED FOR THIS CHAIN", response.content)
+        self.assertIn(b"FEATURES ENABLED FOR THIS CHAIN BY SCOPE", response.content)
         self.assertIn(b"GLOBAL_ADD", response.content)
 
     def test_global_features_queryset_filters_scope_and_orders_by_key(self) -> None:
@@ -59,7 +59,7 @@ class ChainAdminGlobalFeaturesContextTests(TestCase):
         url = reverse("admin:chains_chain_change", args=[chain.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
-        global_features = response.context["global_features"]
+        global_features = response.context["scope_features"]
         keys = [f.key for f in global_features]
         self.assertEqual(keys, ["a_global", "z_global"])
         self.assertNotIn(
@@ -75,14 +75,14 @@ class ChainAdminGlobalFeaturesContextTests(TestCase):
         url = reverse("admin:chains_chain_change", args=[chain.pk])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
-        self.assertNotIn(b"GLOBAL FEATURES ENABLED FOR THIS CHAIN", response.content)
+        self.assertNotIn(b"FEATURES ENABLED FOR THIS CHAIN BY SCOPE", response.content)
 
     def test_add_view_hides_global_section_when_no_global_features(self) -> None:
         """Add view does not render global section when global_features is empty."""
         url = reverse("admin:chains_chain_add")
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
-        self.assertNotIn(b"GLOBAL FEATURES ENABLED FOR THIS CHAIN", response.content)
+        self.assertNotIn(b"FEATURES ENABLED FOR THIS CHAIN BY SCOPE", response.content)
 
     def test_global_feature_description_rendered_when_present(self) -> None:
         """Feature description is rendered when set."""
@@ -137,6 +137,33 @@ class ChainAdminGlobalFeaturesContextTests(TestCase):
         )
         self.assertIn(b"LINKED_FEATURE", response.content)
 
+    def test_change_view_lists_exclude_chains_feature_only_when_chain_not_excluded(
+        self,
+    ) -> None:
+        chain = ChainFactory.create()
+        excluded_chain = ChainFactory.create()
+        FeatureFactory.create(
+            key="EXCLUDING", scope=Feature.Scope.EXCLUDE_CHAINS, chains=(excluded_chain,)
+        )
+
+        enabled = self.client.get(reverse("admin:chains_chain_change", args=[chain.pk]))
+        excluded = self.client.get(
+            reverse("admin:chains_chain_change", args=[excluded_chain.pk])
+        )
+
+        self.assertEqual([f.key for f in enabled.context["scope_features"]], ["EXCLUDING"])
+        self.assertIn(b"All chains except", enabled.content)
+        self.assertEqual(list(excluded.context["scope_features"]), [])
+
+    def test_add_view_lists_exclude_chains_features(self) -> None:
+        FeatureFactory.create(
+            key="EXCLUDING", scope=Feature.Scope.EXCLUDE_CHAINS, chains=(ChainFactory.create(),)
+        )
+
+        response = self.client.get(reverse("admin:chains_chain_add"))
+
+        self.assertEqual([f.key for f in response.context["scope_features"]], ["EXCLUDING"])
+
     def test_change_view_sets_global_features_queryset_scope_and_order(self) -> None:
         """change_view passes extra_context with global_features (GLOBAL scope, ordered by key)."""
         from django.contrib.admin import ModelAdmin
@@ -168,12 +195,12 @@ class ChainAdminGlobalFeaturesContextTests(TestCase):
         self.assertEqual(len(captured), 1)
         passed = captured[0]
         self.assertIsNotNone(passed)
-        self.assertIn("global_features", passed)
+        self.assertIn("scope_features", passed)
         self.assertIn("existing", passed)
-        keys = [f.key for f in passed["global_features"]]
+        keys = [f.key for f in passed["scope_features"]]
         self.assertEqual(keys, ["a", "b"])
         self.assertTrue(
-            all(f.scope == Feature.Scope.GLOBAL for f in passed["global_features"])
+            all(f.scope == Feature.Scope.GLOBAL for f in passed["scope_features"])
         )
 
     def test_add_view_sets_global_features_queryset_scope_and_order(self) -> None:
@@ -202,12 +229,12 @@ class ChainAdminGlobalFeaturesContextTests(TestCase):
         self.assertEqual(len(captured), 1)
         passed = captured[0]
         self.assertIsNotNone(passed)
-        self.assertIn("global_features", passed)
+        self.assertIn("scope_features", passed)
         self.assertIn("existing", passed)
-        keys = [f.key for f in passed["global_features"]]
+        keys = [f.key for f in passed["scope_features"]]
         self.assertEqual(keys, ["k", "m"])
         self.assertTrue(
-            all(f.scope == Feature.Scope.GLOBAL for f in passed["global_features"])
+            all(f.scope == Feature.Scope.GLOBAL for f in passed["scope_features"])
         )
 
 

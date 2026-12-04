@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: FSL-1.1-MIT
 import logging
 import threading
+from collections.abc import Iterable
 from typing import Any
 
 from django.core.signals import request_finished
@@ -37,6 +38,13 @@ def _clear_feature_old_scope(instance: Feature) -> None:
 def _clear_feature_scope_cache(**kwargs: Any) -> None:
     if hasattr(_feature_scope_storage, "cache"):
         _feature_scope_storage.cache.clear()
+
+
+def _affected_chain_ids(feature: Feature) -> Iterable[int]:
+    """Chains whose resolved feature list can change when ``feature`` changes."""
+    if feature.scope == Feature.Scope.PER_CHAIN:
+        return feature.chains.values_list("id", flat=True)
+    return Chain.objects.values_list("id", flat=True)
 
 
 @receiver(post_save, sender=Chain)
@@ -81,12 +89,7 @@ def on_feature_changed(sender: Feature, instance: Feature, **kwargs: Any) -> Non
     # Pass [] (not None) when feature has no services — None means
     # "broadcast to all registered services" in notify().
     service_keys = list(instance.services.values_list("key", flat=True))
-    chain_ids = (
-        Chain.objects.values_list("id", flat=True)
-        if instance.scope == Feature.Scope.GLOBAL
-        else instance.chains.values_list("id", flat=True)
-    )
-    webhook_service.notify(chain_ids, service_keys)
+    webhook_service.notify(_affected_chain_ids(instance), service_keys)
 
 
 @receiver(post_save, sender=Feature)
@@ -129,12 +132,7 @@ def on_feature_services_changed(
         affected_service_keys = list(
             Service.objects.filter(pk__in=pk_set).values_list("key", flat=True)
         )
-        chain_ids = (
-            Chain.objects.values_list("id", flat=True)
-            if instance.scope == Feature.Scope.GLOBAL
-            else instance.chains.values_list("id", flat=True)
-        )
-        webhook_service.notify(chain_ids, affected_service_keys)
+        webhook_service.notify(_affected_chain_ids(instance), affected_service_keys)
 
 
 @receiver(post_save, sender=Wallet)

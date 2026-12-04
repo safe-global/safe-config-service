@@ -18,8 +18,9 @@ def build_declaration_document(service_key: str) -> dict[str, Any]:
     """Return the declaration JSON for ``service_key`` from current DB state.
 
     Every exported feature has a row, so it is ``enabled``. Features are ordered
-    by key; ``defaultChains`` holds the numerically-sorted
-    enabled chain ids for PER_CHAIN features and is empty for GLOBAL ones.
+    by key; ``defaultChains`` holds the numerically-sorted chain ids of the
+    chain list (enabled chains for PER_CHAIN, disabled chains for
+    EXCLUDE_CHAINS) and is empty for GLOBAL features.
 
     Raises:
         ServiceNotFound: If no ``Service`` with that key exists.
@@ -37,7 +38,7 @@ def build_declaration_document(service_key: str) -> dict[str, Any]:
 
     entries = []
     for feature in features:
-        if feature.scope == Feature.Scope.PER_CHAIN:
+        if feature.scope != Feature.Scope.GLOBAL:
             default_chains = sorted(
                 (str(chain.id) for chain in feature.chains.all()), key=chain_sort_key
             )

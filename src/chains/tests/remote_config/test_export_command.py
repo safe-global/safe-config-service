@@ -45,6 +45,23 @@ class ExportRemoteConfigTestCase(TestCase):
         csv = next(f for f in document["features"] if f["key"] == "CSV_TX_EXPORT")
         assert csv["defaultChains"] == []
 
+    def test_exports_excluded_chains_as_default_chains(self) -> None:
+        service = ServiceFactory(key="WALLET_WEB")
+        FeatureFactory(
+            key="POSITIONS",
+            description="Positions.",
+            scope=Feature.Scope.EXCLUDE_CHAINS,
+            chains=[ChainFactory(id=42431), ChainFactory(id=4217)],
+            services=[service],
+        )
+
+        out = StringIO()
+        call_command("export_remote_config", service="WALLET_WEB", stdout=out)
+        (positions,) = json.loads(out.getvalue())["features"]
+
+        assert positions["scope"] == "EXCLUDE_CHAINS"
+        assert positions["defaultChains"] == ["4217", "42431"]
+
     def test_errors_on_unknown_service(self) -> None:
         with self.assertRaises(CommandError):
             call_command("export_remote_config", service="DOES_NOT_EXIST")

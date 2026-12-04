@@ -7,6 +7,7 @@ from chains.remote_config.diff import (
     ChangeType,
     FeatureState,
     diff_service,
+    unknown_chains,
 )
 
 WEB = "WALLET_WEB"
@@ -52,28 +53,33 @@ def test_add_new_global() -> None:
     assert changes[0].feature_id is None
 
 
-def test_add_new_per_chain_seeds_known_chains() -> None:
+def test_add_new_per_chain_seeds_declared_chains() -> None:
     changes = diff_service(
         WEB,
         [_decl("NEW", scope="PER_CHAIN", default_chains=("1", "100"))],
         {},
-        known_chain_ids={"1", "100"},
     )
     assert changes[0].type is ChangeType.ADD
     assert set(changes[0].declared_chains) == {"1", "100"}
     assert changes[0].warnings == ()
 
 
-def test_add_skips_unknown_chain_with_warning() -> None:
-    changes = diff_service(
-        WEB,
-        [_decl("NEW", scope="PER_CHAIN", default_chains=("1", "999999"))],
-        {},
-        known_chain_ids={"1"},
-    )
-    assert changes[0].declared_chains == ("1",)
-    assert changes[0].warnings
-    assert "999999" in changes[0].warnings[0]
+def test_unknown_chains_lists_each_feature_with_chains_the_database_lacks() -> None:
+    declared = [
+        _decl("PER", scope="PER_CHAIN", default_chains=("1", "999999")),
+        _decl("EXCL", scope="EXCLUDE_CHAINS", default_chains=("41",)),
+        _decl("OFF", scope="PER_CHAIN", default_chains=("42",), enabled=False),
+        _decl("KNOWN", scope="PER_CHAIN", default_chains=("1",)),
+    ]
+    assert unknown_chains(declared, {"1"}) == {
+        "PER": ("999999",),
+        "EXCL": ("41",),
+        "OFF": ("42",),
+    }
+
+
+def test_unknown_chains_ignores_global_features() -> None:
+    assert unknown_chains([_decl("G", scope="GLOBAL", default_chains=("999",))], set()) == {}
 
 
 def test_attach_when_feature_exists_for_other_service() -> None:
@@ -111,7 +117,6 @@ def test_update_chains_only_is_non_authoritative() -> None:
         WEB,
         [_decl("X", default_chains=("1", "10"))],
         states,
-        known_chain_ids={"1", "10"},
     )
     assert changes[0].type is ChangeType.UPDATE
     delta = next(d for d in changes[0].deltas if d.name == "chains")
@@ -122,9 +127,7 @@ def test_update_chains_only_is_non_authoritative() -> None:
 
 def test_no_change_when_declaration_matches_db() -> None:
     states = {"X": _state("X", description="desc", chains={"1"}, services={WEB})}
-    changes = diff_service(
-        WEB, [_decl("X", default_chains=("1",))], states, known_chain_ids={"1"}
-    )
+    changes = diff_service(WEB, [_decl("X", default_chains=("1",))], states)
     assert changes == []
 
 
@@ -155,17 +158,6 @@ def test_global_feature_ignores_chains_in_diff() -> None:
     # Declared GLOBAL with no chains -> no delta even though state has none.
     changes = diff_service(WEB, [_decl("G", scope="GLOBAL")], states)
     assert changes == []
-
-
-def test_unknown_chain_ids_none_means_no_filtering() -> None:
-    changes = diff_service(
-        WEB,
-        [_decl("NEW", scope="PER_CHAIN", default_chains=("1", "999999"))],
-        {},
-        known_chain_ids=None,
-    )
-    assert set(changes[0].declared_chains) == {"1", "999999"}
-    assert changes[0].warnings == ()
 
 
 def test_change_ordering_declared_first_then_removals() -> None:
@@ -208,3 +200,37 @@ def test_undeclared_removal_has_no_disabled_warning() -> None:
     changes = diff_service(WEB, [], states)
 
     assert changes[0].warnings == ()
+
+
+def test_add_new_exclude_chains_seeds_the_excluded_chains() -> None:
+    changes = diff_service(
+        WEB,
+        [_decl("NEW", scope="EXCLUDE_CHAINS", default_chains=("4217", "42431"))],
+        {},
+    )
+    assert changes[0].type is ChangeType.ADD
+    assert changes[0].declared_scope == "EXCLUDE_CHAINS"
+    assert changes[0].declared_chains == ("4217", "42431")
+
+
+def test_exclude_chains_list_difference_is_a_chains_delta() -> None:
+    changes = diff_service(
+        WEB,
+        [_decl("X", scope="EXCLUDE_CHAINS", default_chains=("4217",))],
+        {"X": _state("X", scope="EXCLUDE_CHAINS", chains={"4217", "42431"})},
+    )
+    assert changes[0].type is ChangeType.UPDATE
+    (delta,) = changes[0].deltas
+    assert delta.name.value == "chains"
+    assert delta.current == ("4217", "42431")
+    assert delta.declared == ("4217",)
+    assert delta.authoritative is False
+
+
+def test_scope_switch_to_exclude_chains_reports_scope_and_chains_deltas() -> None:
+    changes = diff_service(
+        WEB,
+        [_decl("X", scope="EXCLUDE_CHAINS", default_chains=("4217",))],
+        {"X": _state("X", scope="PER_CHAIN", chains={"1", "10"})},
+    )
+    assert [d.name.value for d in changes[0].deltas] == ["scope", "chains"]
