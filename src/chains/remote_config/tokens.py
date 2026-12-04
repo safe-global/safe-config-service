@@ -9,7 +9,15 @@ import json
 from collections.abc import Sequence
 from typing import Any, cast
 
-from .diff import SCOPE_GLOBAL, SCOPE_PER_CHAIN, Change, ChangeType, FieldDelta, FieldName
+from .diff import (
+    SCOPE_EXCLUDE_CHAINS,
+    SCOPE_GLOBAL,
+    SCOPE_PER_CHAIN,
+    Change,
+    ChangeType,
+    FieldDelta,
+    FieldName,
+)
 
 
 def _encode_value(name: FieldName, value: object) -> Any:
@@ -27,7 +35,7 @@ def _delta_to_dict(delta: FieldDelta) -> dict[str, Any]:
     }
 
 
-_SCOPES = (SCOPE_GLOBAL, SCOPE_PER_CHAIN)
+_SCOPES = (SCOPE_GLOBAL, SCOPE_PER_CHAIN, SCOPE_EXCLUDE_CHAINS)
 
 
 def _str(value: Any, field: str) -> str:

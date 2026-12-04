@@ -160,6 +160,27 @@ class ScopeUnitsTestCase(TestCase):
         assert "turns the flag on for every chain" in scope.warnings[0]
 
 
+    def test_scope_change_to_exclude_chains_applies_the_chain_list_in_the_same_unit(
+        self,
+    ) -> None:
+        chains = FieldDelta(FieldName.CHAINS, ("1", "10"), ("4217",), False)
+        change = Change(
+            type=ChangeType.UPDATE,
+            service_key="WALLET_WEB",
+            key="X",
+            feature_id=1,
+            deltas=(FieldDelta(FieldName.SCOPE, "PER_CHAIN", "EXCLUDE_CHAINS", True), chains),
+        )
+
+        (scope,) = units_for_change(change)
+
+        assert scope.default_checked is False
+        assert "'EXCLUDE_CHAINS'" in scope.detail
+        assert "('4217',)" in scope.detail
+        assert "turns the flag on for every chain that is not in its chain list" in (
+            scope.warnings[0]
+        )
+
 @override_settings(REMOTE_CONFIG_RAW_BASE_URL=BASE, REMOTE_CONFIG_SOURCES=TWO_SOURCES)
 class BuildSourceResultsConflictTestCase(TestCase):
     @responses.activate
