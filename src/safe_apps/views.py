@@ -1,6 +1,7 @@
+# SPDX-License-Identifier: FSL-1.1-MIT
 from typing import Any, Union
 
-from django.db.models import Q, QuerySet
+from django.db.models import BigIntegerField, Q, QuerySet
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import cache_page
 from drf_yasg import openapi
@@ -74,8 +75,15 @@ class SafeAppsListView(ListAPIView):  # type: ignore[type-arg]
             queryset = SafeApp.objects.all()
 
         chain_id = self.request.query_params.get("chainId")
-        if chain_id is not None and chain_id.isdigit():
-            queryset = queryset.filter(chain_ids__contains=[chain_id])
+        if chain_id is not None and chain_id.isascii() and chain_id.isdigit():
+            significant_digits = chain_id.lstrip("0") or "0"
+            # No Safe App can have a chain id above the bigint range, and querying it fails
+            if (
+                len(significant_digits) > len(str(BigIntegerField.MAX_BIGINT))
+                or int(significant_digits) > BigIntegerField.MAX_BIGINT
+            ):
+                return queryset.none()
+            queryset = queryset.filter(chain_ids__contains=[int(significant_digits)])
 
         client_url = self.request.query_params.get("clientUrl")
         if client_url and "\0" not in client_url:
