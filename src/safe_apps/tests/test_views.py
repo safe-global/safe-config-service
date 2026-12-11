@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: FSL-1.1-MIT
 from typing import Any, Dict, List
 
 from django.urls import reverse
@@ -329,6 +330,56 @@ class FilterSafeAppListViewTests(APITestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertCountEqual(response.json(), json_response)
+
+    def test_apps_returned_on_max_bigint_chain_id(self) -> None:
+        SafeAppFactory.create(chain_ids=[1])
+        safe_app = SafeAppFactory.create(chain_ids=[2**63 - 1])
+        url = reverse("v1:safe-apps:list") + f"?chainId={2**63 - 1}"
+
+        response = self.client.get(path=url, data=None, format="json")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [app["id"] for app in response.json()],
+            [safe_app.app_id],
+        )
+
+    def test_no_apps_returned_on_chain_id_above_bigint_range(self) -> None:
+        SafeAppFactory.create_batch(3, chain_ids=[1])
+
+        for chain_id in (str(2**63), "9" * 32, "9" * 5000):
+            with self.subTest(chain_id=chain_id[:32]):
+                url = reverse("v1:safe-apps:list") + f"?chainId={chain_id}"
+
+                response = self.client.get(path=url, data=None, format="json")
+
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json(), [])
+
+    def test_apps_returned_on_zero_padded_chain_id(self) -> None:
+        safe_app = SafeAppFactory.create(chain_ids=[1])
+        SafeAppFactory.create(chain_ids=[2])
+
+        for chain_id in ("01", "0" * 5000 + "1"):
+            with self.subTest(chain_id=chain_id[:32]):
+                url = reverse("v1:safe-apps:list") + f"?chainId={chain_id}"
+
+                response = self.client.get(path=url, data=None, format="json")
+
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(
+                    [app["id"] for app in response.json()],
+                    [safe_app.app_id],
+                )
+
+    def test_all_apps_returned_on_non_ascii_digit_chain_id(self) -> None:
+        SafeAppFactory.create_batch(3, chain_ids=[1])
+        url = reverse("v1:safe-apps:list") + "?chainId=²"
+
+        response = self.client.get(path=url, data=None, format="json")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()), 3)
 
     def test_apps_returned_on_same_chainid_key_pair(self) -> None:
         safe_app_1 = SafeAppFactory.create(chain_ids=[1])
