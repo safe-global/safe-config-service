@@ -33,12 +33,12 @@ jobs:
   linting:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ inputs.ref }}
       - id: py
         run: echo "version=$(sed -nE 's/^FROM python:([0-9.]+).*/\1/p' Dockerfile)" >> "$GITHUB_OUTPUT"
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ inputs.python_version || steps.py.outputs.version }}
           enable-cache: true
@@ -51,13 +51,13 @@ jobs:
     if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           ref: ${{ inputs.ref }}
       - id: py
         run: echo "version=$(sed -nE 's/^FROM python:([0-9.]+).*/\1/p' Dockerfile)" >> "$GITHUB_OUTPUT"
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ inputs.python_version || steps.py.outputs.version }}
           enable-cache: true
@@ -115,12 +115,12 @@ jobs:
       AWS_SECRET_ACCESS_KEY: example
       AWS_STORAGE_BUCKET_NAME: example
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ inputs.ref }}
       - id: py
         run: echo "version=$(sed -nE 's/^FROM python:([0-9.]+).*/\1/p' Dockerfile)" >> "$GITHUB_OUTPUT"
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ inputs.python_version || steps.py.outputs.version }}
           enable-cache: true
@@ -138,6 +138,6 @@ jobs:
           uv run coverage run -m pytest src
           uv run coverage lcov -o coverage.lcov
       - name: Upload coverage to Coveralls
-        uses: coverallsapp/github-action@8d6379e14d29928660c4ba802d8e85393440b329 # v2.3.8
+        uses: coverallsapp/github-action@v2.3.8
         with:
           file: coverage.lcov

@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: FSL-1.1-MIT
+# =============================================================================
+# Verify .github/workflows/actions.lock
+# =============================================================================
+# Fails when actions.lock is out of sync with the workflows, or when a locked
+# commit no longer matches its tag upstream. After any change to a `uses:`
+# line, run the same command locally and commit the updated lockfile.
+#
+# cla.yml and claude-code-review.yml are NOT locked: they run a local action
+# checked out from safe-global/github-reusable-workflows. GitHub blocks the
+# remote actions inside such a local action once its workflow is locked.
+# Keep the list in `args` equal to the list of locked workflows.
+# -----------------------------------------------------------------------------
+name: Verify lockfile
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/gh-actions-lock@verify/v0.5.1
+        with:
+          args: >-
+            --verify
+            .github/workflows/_build-image.yml
+            .github/workflows/_ci-python.yml
+            .github/workflows/_deploy.yml
+            .github/workflows/devstaging.yml
+            .github/workflows/production.yml
+            .github/workflows/pull-request.yml
+            .github/workflows/verify-lockfile.yml
