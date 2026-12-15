@@ -43,7 +43,7 @@ jobs:
           repository: safe-global/github-reusable-workflows
           token: ${{ secrets.REUSABLE_WORKFLOWS_TOKEN }}
           path: reusable-workflows
-          ref: ed82e15a5851741a1cd23aefbf5b6dcb5ee21432 # v2.4.16
+          ref: 4fa11d006fd313de805e7366444c73069249b09e # v2.4.66
       - name: Claude Code Review
         uses: ./reusable-workflows/actions/claude-code-review
         with:
