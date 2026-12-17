@@ -255,16 +255,16 @@ class GasPrice(models.Model):
         verbose_name="Gwei multiplier factor",
         help_text="Factor required to reach the Gwei unit",
     )
-    fixed_wei_value = Uint256Field(
+    fixed_wei_value = Uint256Field(  # type: ignore[misc]
         verbose_name="Fixed gas price (wei)", blank=True, null=True
     )  # type: ignore[no-untyped-call]
     rank = models.SmallIntegerField(
         default=100
     )  # A lower number will indicate higher ranking
-    max_fee_per_gas = Uint256Field(
+    max_fee_per_gas = Uint256Field(  # type: ignore[misc]
         verbose_name="Max fee per gas (wei)", blank=True, null=True
     )  # type: ignore[no-untyped-call]
-    max_priority_fee_per_gas = Uint256Field(
+    max_priority_fee_per_gas = Uint256Field(  # type: ignore[misc]
         verbose_name="Max priority fee per gas (wei)", blank=True, null=True
     )  # type: ignore[no-untyped-call]
 
