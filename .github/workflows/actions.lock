@@ -17,7 +17,7 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/create-github-app-token@v3.4.0'
         - 'aws-actions/configure-aws-credentials@v6.3.2'
-        - 'crazy-max/ghaction-import-gpg@v7.0.0'
+        - 'crazy-max/ghaction-import-gpg@v7.1.0'
     '.github/workflows/devstaging.yml': []
     '.github/workflows/production.yml': []
     '.github/workflows/pull-request.yml': []
@@ -50,9 +50,9 @@ dependencies:
         commit: 'sha1-8d6379e14d29928660c4ba802d8e85393440b329'
         owner_id: 16691566
         repo_id: 200696780
-    'crazy-max/ghaction-import-gpg@v7.0.0':
-        ref: 'v7.0.0'
-        commit: 'sha1-2dc316deee8e90f13e1a351ab510b4d5bc0c82cd'
+    'crazy-max/ghaction-import-gpg@v7.1.0':
+        ref: 'v7.1.0'
+        commit: 'sha1-a5df6135843fedd691afbe38f541d68ee155b7fb'
         owner_id: 1951866
         repo_id: 260488959
     'docker/build-push-action@v7.4.0':
