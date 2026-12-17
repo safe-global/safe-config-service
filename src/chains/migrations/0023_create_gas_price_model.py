@@ -59,7 +59,7 @@ class Migration(migrations.Migration):
                 ),
                 (
                     "fixed_wei_value",
-                    safe_eth.eth.django.models.Uint256Field(  # type: ignore[no-untyped-call]
+                    safe_eth.eth.django.models.Uint256Field(  # type: ignore[no-untyped-call, misc]
                         blank=True, null=True, verbose_name="Fixed gas price (wei)"
                     ),
                 ),
