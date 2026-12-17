@@ -972,3 +972,121 @@ class GasTokensOrderingTests(APITestCase):
         addresses = [token["address"] for token in response.json()["results"]]
         # Deterministic fallback to ascending id.
         self.assertEqual(addresses, [first.address, second.address])
+
+
+class ExcludeChainsFeatureTests(APITestCase):
+    """EXCLUDE_CHAINS features are on for every chain except the chains in their list."""
+
+    def _features(self, url: str) -> list[str]:
+        response = self.client.get(path=url, data=None, format="json")
+        self.assertEqual(response.status_code, 200)
+        features: list[str] = response.json()["features"]
+        return features
+
+    def test_v2_enabled_on_all_chains_except_excluded(self) -> None:
+        service = ServiceFactory.create(key="cgw")
+        ChainFactory.create(id=1)
+        ChainFactory.create(id=2)
+        excluded = ChainFactory.create(id=3)
+        FeatureFactory.create(
+            key="EXCLUDING",
+            scope=Feature.Scope.EXCLUDE_CHAINS,
+            chains=(excluded,),
+            services=(service,),
+        )
+
+        self.assertIn("EXCLUDING", self._features(reverse("v2:chains:detail", args=["cgw", 1])))
+        self.assertIn("EXCLUDING", self._features(reverse("v2:chains:detail", args=["cgw", 2])))
+        self.assertNotIn(
+            "EXCLUDING", self._features(reverse("v2:chains:detail", args=["cgw", 3]))
+        )
+
+    def test_v2_enabled_on_chain_added_after_the_feature(self) -> None:
+        service = ServiceFactory.create(key="cgw")
+        excluded = ChainFactory.create(id=1)
+        FeatureFactory.create(
+            key="EXCLUDING",
+            scope=Feature.Scope.EXCLUDE_CHAINS,
+            chains=(excluded,),
+            services=(service,),
+        )
+        ChainFactory.create(id=2)
+
+        self.assertIn("EXCLUDING", self._features(reverse("v2:chains:detail", args=["cgw", 2])))
+
+    def test_v2_empty_exclude_list_enables_every_chain(self) -> None:
+        service = ServiceFactory.create(key="cgw")
+        ChainFactory.create(id=1)
+        FeatureFactory.create(
+            key="EXCLUDING", scope=Feature.Scope.EXCLUDE_CHAINS, chains=(), services=(service,)
+        )
+
+        self.assertIn("EXCLUDING", self._features(reverse("v2:chains:detail", args=["cgw", 1])))
+
+    def test_v2_not_returned_for_other_service(self) -> None:
+        ServiceFactory.create(key="cgw")
+        mobile = ServiceFactory.create(key="mobile")
+        ChainFactory.create(id=1)
+        FeatureFactory.create(
+            key="EXCLUDING", scope=Feature.Scope.EXCLUDE_CHAINS, chains=(), services=(mobile,)
+        )
+
+        self.assertNotIn(
+            "EXCLUDING", self._features(reverse("v2:chains:detail", args=["cgw", 1]))
+        )
+
+    def test_v2_list_resolves_each_chain_and_sorts_all_scopes_by_key(self) -> None:
+        service = ServiceFactory.create(key="cgw")
+        chain1 = ChainFactory.create(id=1, relevance=1)
+        chain2 = ChainFactory.create(id=2, relevance=2)
+        FeatureFactory.create(
+            key="B_EXCLUDING",
+            scope=Feature.Scope.EXCLUDE_CHAINS,
+            chains=(chain2,),
+            services=(service,),
+        )
+        FeatureFactory.create(
+            key="C_GLOBAL", scope=Feature.Scope.GLOBAL, chains=(), services=(service,)
+        )
+        FeatureFactory.create(
+            key="A_PER_CHAIN",
+            scope=Feature.Scope.PER_CHAIN,
+            chains=(chain1, chain2),
+            services=(service,),
+        )
+
+        response = self.client.get(
+            path=reverse("v2:chains:list", args=["cgw"]), data=None, format="json"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        features_by_chain = {
+            chain["chainId"]: chain["features"] for chain in response.json()["results"]
+        }
+        self.assertEqual(features_by_chain["1"], ["A_PER_CHAIN", "B_EXCLUDING", "C_GLOBAL"])
+        self.assertEqual(features_by_chain["2"], ["A_PER_CHAIN", "C_GLOBAL"])
+
+    def test_v1_resolves_exclude_list_instead_of_returning_membership(self) -> None:
+        ChainFactory.create(id=1)
+        excluded = ChainFactory.create(id=2)
+        FeatureFactory.create(
+            key="EXCLUDING", scope=Feature.Scope.EXCLUDE_CHAINS, chains=(excluded,), services=()
+        )
+
+        self.assertIn("EXCLUDING", self._features(reverse("v1:chains:detail", args=[1])))
+        self.assertNotIn("EXCLUDING", self._features(reverse("v1:chains:detail", args=[2])))
+
+    def test_v1_list_resolves_exclude_list(self) -> None:
+        ChainFactory.create(id=1)
+        excluded = ChainFactory.create(id=2)
+        FeatureFactory.create(
+            key="EXCLUDING", scope=Feature.Scope.EXCLUDE_CHAINS, chains=(excluded,)
+        )
+
+        response = self.client.get(path=reverse("v1:chains:list"), data=None, format="json")
+
+        self.assertEqual(response.status_code, 200)
+        features_by_chain = {
+            chain["chainId"]: chain["features"] for chain in response.json()["results"]
+        }
+        self.assertEqual(features_by_chain, {"1": ["EXCLUDING"], "2": []})

@@ -12,6 +12,8 @@ from chains.models import Feature, RemoteConfigReconcileRef, Service
 from chains.remote_config.diff import Change, ChangeType
 from chains.remote_config.tokens import change_to_token
 
+from ..factories import ChainFactory
+
 BASE = "https://raw.example.test"
 WEB_URL = f"{BASE}/safe-global/safe-wallet-monorepo/main/apps/web/config/remote-config.json"
 SOURCES = [
@@ -65,6 +67,37 @@ class ReconcileAdminViewTestCase(TestCase):
 
         assert response.status_code == 200
         self.assertContains(response, "ADD NEWFLAG")
+
+    @responses.activate
+    def test_compute_blocks_a_declaration_that_names_unknown_chains(self) -> None:
+        known = ChainFactory()
+        responses.add(
+            responses.GET,
+            WEB_URL,
+            status=200,
+            body=json.dumps(
+                {
+                    "service": "WALLET_WEB",
+                    "features": [
+                        {
+                            "key": "EARN",
+                            "description": "x",
+                            "scope": "EXCLUDE_CHAINS",
+                            "enabled": True,
+                            "defaultChains": [str(known.id), "999999999"],
+                        },
+                        {"key": "OTHER", "description": "x", "scope": "GLOBAL", "enabled": True},
+                    ],
+                }
+            ),
+        )
+
+        response = self.client.get(self.url, {"compute": "1", "ref_WALLET_WEB": "main"})
+
+        assert response.status_code == 200
+        self.assertContains(response, "does not have (EARN: 999999999)")
+        self.assertNotContains(response, "ADD EARN")
+        self.assertNotContains(response, "ADD OTHER")
 
     @responses.activate
     def test_compute_surfaces_fetch_error_per_source(self) -> None:

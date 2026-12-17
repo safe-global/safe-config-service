@@ -109,10 +109,16 @@ class ChainAdmin(admin.ModelAdmin[Chain]):
     )
     inlines = [FeatureInline, GasPriceInline, WalletInline]
 
-    def _get_global_features(self) -> QuerySet[Feature]:
-        return Feature.objects.filter(
-            scope=Feature.Scope.GLOBAL
-        ).order_by("key")
+    def _get_scope_features(self, chain_id: int | None) -> list[Feature]:
+        """GLOBAL features, plus EXCLUDE_CHAINS features that are on for ``chain_id``."""
+        features = Feature.objects.exclude(scope=Feature.Scope.PER_CHAIN).prefetch_related(
+            "chains"
+        )
+        return [
+            feature
+            for feature in features.order_by("key")
+            if chain_id is None or feature.is_enabled_on(chain_id)
+        ]
 
     def change_view(
         self,
@@ -122,7 +128,8 @@ class ChainAdmin(admin.ModelAdmin[Chain]):
         extra_context: dict[str, Any] | None = None,
     ) -> HttpResponse:
         extra_context = extra_context or {}
-        extra_context["global_features"] = self._get_global_features()
+        chain_id = int(object_id) if object_id.isdigit() else None
+        extra_context["scope_features"] = self._get_scope_features(chain_id)
         return super().change_view(request, object_id, form_url, extra_context)
 
     def add_view(
@@ -132,7 +139,7 @@ class ChainAdmin(admin.ModelAdmin[Chain]):
         extra_context: dict[str, Any] | None = None,
     ) -> HttpResponse:
         extra_context = extra_context or {}
-        extra_context["global_features"] = self._get_global_features()
+        extra_context["scope_features"] = self._get_scope_features(None)
         return super().add_view(request, form_url, extra_context)
 
 
@@ -269,13 +276,18 @@ class FeatureAdmin(ReconcileAdminMixin):
             return mark_safe(
                 "<span style='color:#1a7f37;font-weight:600'>all chains (global)</span>"
             )
-        chain_ids = sorted(chain.id for chain in obj.chains.all())
+        chain_ids = ", ".join(str(chain_id) for chain_id in sorted(c.id for c in obj.chains.all()))
+        if obj.scope == Feature.Scope.EXCLUDE_CHAINS:
+            if not chain_ids:
+                return mark_safe("<span style='color:#1a7f37;font-weight:600'>all chains</span>")
+            return format_html(
+                "<span style='color:#1a7f37;font-weight:600'>all chains except</span> "
+                "<span style='font-family:monospace'>{}</span>",
+                chain_ids,
+            )
         if not chain_ids:
             return mark_safe("<span style='color:#999'>none</span>")
-        return format_html(
-            "<span style='font-family:monospace'>{}</span>",
-            ", ".join(str(chain_id) for chain_id in chain_ids),
-        )
+        return format_html("<span style='font-family:monospace'>{}</span>", chain_ids)
 
     class Media:
         js = ("admin/chains/feature_admin.js",)

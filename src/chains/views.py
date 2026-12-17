@@ -5,7 +5,7 @@ from django.db.models import Prefetch, QuerySet
 from django.shortcuts import get_object_or_404
 from drf_yasg.utils import swagger_auto_schema
 from rest_framework import filters
-from rest_framework.generics import ListAPIView, RetrieveAPIView
+from rest_framework.generics import GenericAPIView, ListAPIView, RetrieveAPIView
 from rest_framework.pagination import LimitOffsetPagination
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -19,7 +19,33 @@ class ChainsPagination(LimitOffsetPagination):
     max_limit = 100
 
 
-class ChainsListView(ListAPIView[Chain]):
+class ScopedFeaturesMixin(GenericAPIView[Chain]):
+    """Adds the features that chain membership alone does not resolve to the serializer context.
+
+    EXCLUDE_CHAINS features are on for every chain that is not in their chain list.
+    GLOBAL features are added only for a service (v2): v1 returns chain membership.
+    """
+
+    feature_service: Service | None = None
+
+    def get_serializer_context(self) -> dict[str, Any]:
+        context = dict(super().get_serializer_context())
+        if getattr(self, "swagger_fake_view", False):
+            return context
+
+        excluding = Feature.objects.filter(scope=Feature.Scope.EXCLUDE_CHAINS)
+        if self.feature_service is not None:
+            excluding = excluding.filter(services=self.feature_service)
+            context["_global_features"] = list(
+                Feature.objects.filter(
+                    services=self.feature_service, scope=Feature.Scope.GLOBAL
+                )
+            )
+        context["_exclude_chains_features"] = list(excluding.prefetch_related("chains"))
+        return context
+
+
+class ChainsListView(ScopedFeaturesMixin, ListAPIView[Chain]):
     serializer_class = ChainSerializer
     pagination_class = ChainsPagination
     queryset = Chain.objects.filter(hidden=False).prefetch_related("feature_set")
@@ -31,7 +57,7 @@ class ChainsListView(ListAPIView[Chain]):
     ]
 
 
-class ChainsDetailView(RetrieveAPIView[Chain]):
+class ChainsDetailView(ScopedFeaturesMixin, RetrieveAPIView[Chain]):
     serializer_class = ChainSerializer
     queryset = Chain.objects.filter(hidden=False).prefetch_related("feature_set")
 
@@ -42,7 +68,7 @@ class ChainsDetailView(RetrieveAPIView[Chain]):
         return super().get(request, *args, **kwargs)
 
 
-class ChainsDetailViewByShortName(RetrieveAPIView[Chain]):
+class ChainsDetailViewByShortName(ScopedFeaturesMixin, RetrieveAPIView[Chain]):
     lookup_field = "short_name"
     serializer_class = ChainSerializer
     queryset = Chain.objects.filter(hidden=False).prefetch_related("feature_set")
@@ -66,13 +92,14 @@ class GasTokensListView(ListAPIView[GasToken]):
         )
 
 
-class ChainsListViewV2(ListAPIView[Chain]):
+class ChainsListViewV2(ScopedFeaturesMixin, ListAPIView[Chain]):
     """
     v2 endpoint that returns chain configs filtered by service.
 
     Features are filtered based on:
     - Service assignment (feature must be assigned to the service)
-    - Scope (GLOBAL features apply to all chains, PER_CHAIN only to selected chains)
+    - Scope (GLOBAL features apply to all chains, PER_CHAIN only to selected chains,
+      EXCLUDE_CHAINS to all chains except the selected chains)
     """
 
     serializer_class = ChainSerializer
@@ -82,28 +109,15 @@ class ChainsListViewV2(ListAPIView[Chain]):
     ordering = ["relevance", "name"]
 
     def get_queryset(self) -> QuerySet[Chain]:
-        self.service = get_object_or_404(Service, key=self.kwargs["service_key"])
+        self.feature_service = get_object_or_404(Service, key=self.kwargs["service_key"])
         return Chain.objects.filter(hidden=False).prefetch_related(
             Prefetch(
                 "feature_set",
                 queryset=Feature.objects.filter(
-                    services=self.service, scope=Feature.Scope.PER_CHAIN
+                    services=self.feature_service, scope=Feature.Scope.PER_CHAIN
                 ).order_by("key"),
             )
         )
-
-    def get_serializer_context(self) -> dict[str, Any]:
-        context = dict(super().get_serializer_context())
-        if getattr(self, "swagger_fake_view", False):
-            return context
-
-        context["service"] = self.service
-        context["_service_global_features"] = list(
-            Feature.objects.filter(
-                services=self.service, scope=Feature.Scope.GLOBAL
-            ).order_by("key")
-        )
-        return context
 
     @swagger_auto_schema(
         operation_id="Get chains by service"
@@ -112,42 +126,30 @@ class ChainsListViewV2(ListAPIView[Chain]):
         return super().get(request, *args, **kwargs)
 
 
-class ChainsDetailViewV2(RetrieveAPIView[Chain]):
+class ChainsDetailViewV2(ScopedFeaturesMixin, RetrieveAPIView[Chain]):
     """
     v2 endpoint that returns a single chain config filtered by service.
 
     Features are filtered based on:
     - Service assignment (feature must be assigned to the service)
-    - Scope (GLOBAL features apply to all chains, PER_CHAIN only to selected chains)
+    - Scope (GLOBAL features apply to all chains, PER_CHAIN only to selected chains,
+      EXCLUDE_CHAINS to all chains except the selected chains)
     """
 
     serializer_class = ChainSerializer
     queryset = Chain.objects.filter(hidden=False)
 
     def get_object(self) -> Chain:
-        self.service = get_object_or_404(Service, key=self.kwargs["service_key"])
+        self.feature_service = get_object_or_404(Service, key=self.kwargs["service_key"])
         queryset = Chain.objects.filter(hidden=False).prefetch_related(
             Prefetch(
                 "feature_set",
                 queryset=Feature.objects.filter(
-                    services=self.service, scope=Feature.Scope.PER_CHAIN
+                    services=self.feature_service, scope=Feature.Scope.PER_CHAIN
                 ).order_by("key"),
             )
         )
         return get_object_or_404(queryset, pk=self.kwargs["pk"])
-
-    def get_serializer_context(self) -> dict[str, Any]:
-        context = dict(super().get_serializer_context())
-        if getattr(self, "swagger_fake_view", False):
-            return context
-
-        context["service"] = self.service
-        context["_service_global_features"] = list(
-            Feature.objects.filter(
-                services=self.service, scope=Feature.Scope.GLOBAL
-            ).order_by("key")
-        )
-        return context
 
     @swagger_auto_schema(
         operation_id="Get chain by id for service"

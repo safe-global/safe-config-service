@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: FSL-1.1-MIT
+import json
 from unittest.mock import patch
 
 import responses
@@ -531,6 +532,57 @@ class FeatureHookTestCase(TestCase):
             elif f'"chainId": "{chain_2.id}"' in body:
                 chain_ids.add(chain_2.id)
         assert chain_ids == {chain_1.id, chain_2.id}
+
+    @responses.activate
+    def test_on_exclude_chains_feature_update_notifies_all_chains(self) -> None:
+        chain_1 = ChainFactory.create()
+        excluded = ChainFactory.create()
+        feature = FeatureFactory.create(
+            key="Test Feature", scope=Feature.Scope.EXCLUDE_CHAINS, chains=(excluded,)
+        )
+        responses.reset()
+        responses.add(responses.POST, "http://127.0.0.1/v1/hooks/events", status=200)
+
+        feature.description = "Updated"
+        feature.save()
+
+        assert _notified_chain_ids() == {chain_1.id, excluded.id}
+
+    @responses.activate
+    def test_on_exclude_chains_feature_services_add_notifies_all_chains(self) -> None:
+        service = ServiceFactory.create(key="cgw")
+        chain_1 = ChainFactory.create()
+        excluded = ChainFactory.create()
+        feature = FeatureFactory.create(
+            key="Test Feature",
+            scope=Feature.Scope.EXCLUDE_CHAINS,
+            chains=(excluded,),
+            services=(),
+        )
+        responses.reset()
+        responses.add(responses.POST, "http://127.0.0.1/v1/hooks/events", status=200)
+
+        feature.services.add(service)
+
+        assert _notified_chain_ids() == {chain_1.id, excluded.id}
+
+    @responses.activate
+    def test_on_exclude_chains_feature_chain_excluded_notifies_that_chain(self) -> None:
+        ChainFactory.create()
+        newly_excluded = ChainFactory.create()
+        feature = FeatureFactory.create(
+            key="Test Feature", scope=Feature.Scope.EXCLUDE_CHAINS, chains=()
+        )
+        responses.reset()
+        responses.add(responses.POST, "http://127.0.0.1/v1/hooks/events", status=200)
+
+        feature.chains.add(newly_excluded)
+
+        assert _notified_chain_ids() == {newly_excluded.id}
+
+
+def _notified_chain_ids() -> set[int]:
+    return {int(json.loads(call.request.body)["chainId"]) for call in responses.calls}
 
 
 class FeatureScopeStorageTestCase(TestCase):

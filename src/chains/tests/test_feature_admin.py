@@ -35,3 +35,18 @@ class FeatureAdminDisplayTestCase(TestCase):
     def test_chains_display_per_chain_empty(self) -> None:
         feature = FeatureFactory(scope=Feature.Scope.PER_CHAIN)
         assert "none" in self.admin.chains_display(feature)
+
+    def test_chains_display_exclude_chains_lists_excluded_chains(self) -> None:
+        feature = FeatureFactory(
+            scope=Feature.Scope.EXCLUDE_CHAINS,
+            chains=[ChainFactory(id=42431), ChainFactory(id=4217)],
+        )
+        display = self.admin.chains_display(feature)
+        assert "all chains except" in display
+        assert "4217, 42431" in display
+
+    def test_chains_display_exclude_chains_empty_is_all_chains(self) -> None:
+        feature = FeatureFactory(scope=Feature.Scope.EXCLUDE_CHAINS)
+        display = self.admin.chains_display(feature)
+        assert "all chains" in display
+        assert "except" not in display

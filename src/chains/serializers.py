@@ -8,7 +8,7 @@ from rest_framework import serializers
 from rest_framework.exceptions import APIException
 from rest_framework.utils.serializer_helpers import ReturnDict
 
-from .models import Chain, Feature, GasPrice, GasToken, Service, Wallet
+from .models import Chain, Feature, GasPrice, GasToken, Wallet
 
 
 class GasPriceOracleSerializer(serializers.Serializer[GasPrice]):
@@ -304,18 +304,25 @@ class ChainSerializer(serializers.ModelSerializer[Chain]):
 
     @swagger_serializer_method(serializer_or_field=FeatureSerializer)  # type: ignore[untyped-decorator]
     def get_features(self, instance: Chain) -> ReturnDict[Any, Any]:
-        service: Service | None = self.context.get("service")
-        if service:
-            global_features = self.context.get("_service_global_features", [])
-            per_chain_features = instance.feature_set.all()
-            enabled_features = sorted(
-                [*global_features, *per_chain_features],
-                key=lambda f: f.key,
-            )
-        else:
-            enabled_features = list(
-                instance.feature_set.all().order_by("key")
-            )
+        # For EXCLUDE_CHAINS, chain membership means "disabled here".
+        member_features = [
+            feature
+            for feature in instance.feature_set.all()
+            if feature.scope != Feature.Scope.EXCLUDE_CHAINS
+        ]
+        excluding_features = [
+            feature
+            for feature in self.context.get("_exclude_chains_features", [])
+            if feature.is_enabled_on(instance.pk)
+        ]
+        enabled_features = sorted(
+            [
+                *self.context.get("_global_features", []),
+                *member_features,
+                *excluding_features,
+            ],
+            key=lambda feature: feature.key,
+        )
         return FeatureSerializer(enabled_features, many=True).data
 
     @swagger_serializer_method(serializer_or_field=PricesProviderSerializer)  # type: ignore[untyped-decorator]

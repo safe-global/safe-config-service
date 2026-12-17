@@ -14,6 +14,9 @@ from .declaration import FeatureDecl
 # Scope literals (mirror chains.models.Feature.Scope without importing Django).
 SCOPE_GLOBAL = "GLOBAL"
 SCOPE_PER_CHAIN = "PER_CHAIN"
+SCOPE_EXCLUDE_CHAINS = "EXCLUDE_CHAINS"
+# Scopes that read the chain list: enabled chains for PER_CHAIN, disabled chains for EXCLUDE_CHAINS.
+CHAIN_LIST_SCOPES = frozenset({SCOPE_PER_CHAIN, SCOPE_EXCLUDE_CHAINS})
 
 DISABLED_WARNING = (
     "The code declares this flag with enabled: false. Applying removes it from this service."
@@ -74,32 +77,26 @@ class Change:
     warnings: tuple[str, ...] = field(default_factory=tuple)
 
 
-def _seedable_chains(
-    decl: FeatureDecl, known_chain_ids: set[str] | None
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """Split a declaration's defaultChains into (known, unknown) for PER_CHAIN.
+def _declared_chains(decl: FeatureDecl) -> tuple[str, ...]:
+    """The declared chain list; GLOBAL features ignore chains entirely."""
+    return decl.default_chains if decl.scope in CHAIN_LIST_SCOPES else ()
 
-    GLOBAL features ignore chains entirely. When ``known_chain_ids`` is None no
-    filtering is applied (all declared chains are treated as known).
+
+def unknown_chains(
+    declared: tuple[FeatureDecl, ...] | list[FeatureDecl], known_chain_ids: set[str]
+) -> dict[str, tuple[str, ...]]:
+    """Map each feature key to the declared chain ids that the database does not have.
+
+    A declaration must name known chains only, so a non-empty result blocks the diff.
     """
-    if decl.scope != SCOPE_PER_CHAIN:
-        return (), ()
-    if known_chain_ids is None:
-        return decl.default_chains, ()
-    known = tuple(c for c in decl.default_chains if c in known_chain_ids)
-    unknown = tuple(c for c in decl.default_chains if c not in known_chain_ids)
-    return known, unknown
+    unknown = {
+        decl.key: tuple(c for c in _declared_chains(decl) if c not in known_chain_ids)
+        for decl in declared
+    }
+    return {key: chains for key, chains in unknown.items() if chains}
 
 
-def _unknown_chain_warning(unknown: tuple[str, ...]) -> tuple[str, ...]:
-    if not unknown:
-        return ()
-    return (f"Unknown chain id(s) skipped: {', '.join(unknown)}",)
-
-
-def _field_deltas(
-    decl: FeatureDecl, state: FeatureState, known_chain_ids: set[str] | None
-) -> tuple[FieldDelta, ...]:
+def _field_deltas(decl: FeatureDecl, state: FeatureState) -> tuple[FieldDelta, ...]:
     """Compute the fields that differ between a declaration and DB state."""
     deltas: list[FieldDelta] = []
 
@@ -113,9 +110,8 @@ def _field_deltas(
     if decl.scope != state.scope:
         deltas.append(FieldDelta(FieldName.SCOPE, state.scope, decl.scope, True))
 
-    if decl.scope == SCOPE_PER_CHAIN:
-        known, _ = _seedable_chains(decl, known_chain_ids)
-        declared_set = set(known)
+    if decl.scope in CHAIN_LIST_SCOPES:
+        declared_set = set(decl.default_chains)
         if declared_set != set(state.chains):
             deltas.append(
                 FieldDelta(
@@ -138,7 +134,6 @@ def _declared_change(
     service_key: str,
     decl: FeatureDecl,
     existing: FeatureState | None,
-    known_chain_ids: set[str] | None,
 ) -> Change | None:
     """Return the ADD/ATTACH/UPDATE change for one declared key, or None if in sync."""
     change_type: ChangeType
@@ -147,7 +142,7 @@ def _declared_change(
     if existing is None:
         change_type = ChangeType.ADD
     else:
-        deltas = _field_deltas(decl, existing, known_chain_ids)
+        deltas = _field_deltas(decl, existing)
         feature_id = existing.feature_id
         if service_key not in existing.services:
             change_type = ChangeType.ATTACH
@@ -156,7 +151,6 @@ def _declared_change(
         else:
             return None
 
-    known, unknown = _seedable_chains(decl, known_chain_ids)
     return Change(
         type=change_type,
         service_key=service_key,
@@ -164,9 +158,8 @@ def _declared_change(
         feature_id=feature_id,
         declared_description=decl.description,
         declared_scope=decl.scope,
-        declared_chains=known,
+        declared_chains=_declared_chains(decl),
         deltas=deltas,
-        warnings=_unknown_chain_warning(unknown),
     )
 
 
@@ -174,7 +167,6 @@ def diff_service(
     service_key: str,
     declared: tuple[FeatureDecl, ...] | list[FeatureDecl],
     all_states: dict[str, FeatureState],
-    known_chain_ids: set[str] | None = None,
 ) -> list[Change]:
     """Diff one service's declaration against the database.
 
@@ -185,8 +177,7 @@ def diff_service(
             row for this service gets a removal with a warning.
         all_states: Every DB feature keyed by ``key`` (any service), used to
             distinguish ADD (no row) from ATTACH (row exists, other service).
-        known_chain_ids: All chain ids known to the DB. When provided,
-            defaultChains referencing absent chains are skipped with a warning.
+            Check the declaration with :func:`unknown_chains` first.
 
     Returns:
         The list of proposed :class:`Change` actions, in a stable order
@@ -198,7 +189,7 @@ def diff_service(
     disabled_keys = {d.key for d in declared if not d.enabled}
 
     for decl in enabled:
-        change = _declared_change(service_key, decl, all_states.get(decl.key), known_chain_ids)
+        change = _declared_change(service_key, decl, all_states.get(decl.key))
         if change is not None:
             changes.append(change)
 
