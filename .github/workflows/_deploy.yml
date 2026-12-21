@@ -264,7 +264,7 @@ jobs:
 
       - name: Configure AWS credentials
         if: ${{ env._HAS_ARN == 'true' }}
-        uses: aws-actions/configure-aws-credentials@v6.3.2
+        uses: aws-actions/configure-aws-credentials@v6.3.3
         with:
           role-to-assume: ${{ secrets.aws_role_arn }}
           aws-region: ${{ inputs.aws_region }}
